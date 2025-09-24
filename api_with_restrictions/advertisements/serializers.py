@@ -1,8 +1,10 @@
 from django.contrib.auth.models import User
-from django.forms import forms
 from rest_framework import serializers
 
 from advertisements.models import Advertisement
+from rest_framework.exceptions import ValidationError
+
+from advertisements.models import AdvertisementStatusChoices
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -39,14 +41,25 @@ class AdvertisementSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
     def validate(self, data):
-        """Метод для валидации. Вызывается при создании и обновлении."""
-        cleaned_data = super().clean()
-        user = self.instance.user  # Получаем пользователя из экземпляра объявления
-
-        # Проверяем количество открытых объявлений
-        open_ads_count = data.objects.filter(user=user, status='OPEN').count()
-        if open_ads_count >= 10 and cleaned_data.get('status') == 'OPEN':
-             raise forms.ValidationError(
-                "У вас уже есть 10 открытых объявлений. Закройте одно из них, чтобы создать новое.")
-
-        return cleaned_data
+        """Метод для валидации данных."""
+        user = self.context["request"].user
+        if self.instance is None:
+            open_ads_count = Advertisement.objects.filter(
+                creator=user,
+                status=AdvertisementStatusChoices.OPEN
+            ).count()
+            if open_ads_count >= 10:
+                raise ValidationError({
+                    'status': 'У пользователя уже 10 открытых объявлений'
+                })
+        else:
+            if data.get('status') == AdvertisementStatusChoices.OPEN:
+                open_ads_count = Advertisement.objects.filter(
+                    creator=user,
+                    status=AdvertisementStatusChoices.OPEN
+                ).exclude(id=self.instance.id).count()
+                if open_ads_count >= 10:
+                    raise ValidationError({
+                        'status': 'У пользователя уже 10 открытых объявлений'
+                    })
+        return data
